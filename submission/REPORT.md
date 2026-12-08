@@ -84,6 +84,17 @@ Run: Colab T4, fp16, mỗi profile 60 bước. `python run.py check-run results/
 - Bước chẵn dùng lại đúng rollout đó (cùng `frac_reward_zero_std` và reward, `rollout_reused = true`) sau một lần cập nhật, nên ratio lệch khỏi 1 và bắt đầu có clip: trung bình 0,0040 (GRPO) và 0,0043 (DAPO), lần lượt ở 14/30 và 13/30 bước chẵn.
 - Clip phía trên (`clip_ratio/high_mean` ở bước chẵn) của DAPO là 0,0012, thấp hơn GRPO (0,0017). Điều này khớp với Clip-Higher (ε_high 0,28 so với 0,2), nhưng số rất nhỏ và chỉ có 1 seed.
 
+**Tách reward thành correctness, format và phạt độ dài** (cột `rewards/*/mean`, trung bình 5 lượt sinh đầu so với 5 lượt cuối):
+
+| Profile | reward | correctness | format | overlong_penalty |
+|---|---|---|---|---|
+| GRPO | 0,730 → 1,093 | 0,631 → 0,994 | 0,0987 → 0,0994 | không dùng |
+| DAPO | 0,637 → 1,093 | 0,589 → 0,990 | 0,0994 → 0,0998 | 0,0 → −0,0038 (thấp nhất −0,0139) |
+
+- Phần tăng của reward gần như hoàn toàn đến từ **correctness**: +0,36 với GRPO, +0,40 với DAPO.
+- **Format** đã gần mức tối đa 0,1 ngay từ bước đầu, nên chỉ đóng góp dưới 0,001.
+- **Phạt độ dài** của DAPO chỉ kích hoạt ở cuối run và nhỏ hơn 0,004, tức không đủ để kìm độ dài tăng.
+
 **Entropy, độ dài, completion bị cắt:**
 
 - GRPO: entropy giảm từ 0,131 (trung bình 10 bước đầu) xuống 0,030 (10 bước cuối), tức policy bị mài nhọn.
