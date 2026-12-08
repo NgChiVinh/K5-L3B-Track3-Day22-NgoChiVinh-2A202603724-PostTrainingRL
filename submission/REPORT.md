@@ -52,9 +52,37 @@ Kế hoạch phân tích khi có log: trích `frac_reward_zero_std`, `completion
 
 ## 4 · Dev, threshold, bảng ba checkpoint và quyết định
 
-CHƯA ĐO: chưa có `results/dev.json`, `results/protocol.json`, `results/metrics.json` vì chưa có completion từ GPU. `ACCEPTANCE.yaml` để `null` như yêu cầu khi không có run GPU. Không chọn threshold khi chưa có số dev.
+**Kết quả dev** (`python run.py eval --source own --split dev`; nguồn `results/dev.json`). Cấu hình: 160 bài, 4 họ train, 2.400 dòng; mỗi bài 1 mẫu greedy và 4 mẫu ở temperature 0.8, seed 2222, tối đa 128 token.
 
-Code đánh giá đã kiểm: `python run.py eval --source mock --split dev` chạy hết pipeline (pass@k, bootstrap phân tầng theo họ với seed 2209 và 2.000 vòng, chỉ số phân vị 49 và 1949).
+| Checkpoint | pass@1 | pass@4 | greedy | format_rate | truncation | độ dài TB |
+|---|---:|---:|---:|---:|---:|---:|
+| base | 0,5547 | 0,8125 | 0,5438 | 0,9938 | 0,0 | 30,7 |
+| GRPO | 0,9828 | 1,0 | 1,0 | 0,9988 | 0,0 | 39,6 |
+| DAPO | 0,9922 | 1,0 | 1,0 | 0,9988 | 0,00125 | 48,9 |
+
+| So sánh (dev) | Δ pass@1 [CI 95%] | Δ pass@4 [CI 95%] |
+|---|---|---|
+| GRPO − base | +0,4281 [0,3844; 0,4719] | +0,1875 [0,1313; 0,2438] |
+| DAPO − base | +0,4375 [0,3938; 0,4797] | +0,1875 [0,1313; 0,2438] |
+| DAPO − GRPO | +0,0094 [−0,0031; 0,0234] | 0,0 [0,0; 0,0] |
+
+Trên dev, base yếu nhất ở hai họ khó: pass@1 0,3188 ở pack_damage và 0,2438 ở three_batches. Cả hai checkpoint đưa hai họ này lên trên 0,96. Chênh DAPO − GRPO có CI chứa 0, nên trên dev chưa phân biệt được hai checkpoint.
+
+**Threshold** (`ACCEPTANCE.yaml`, chọn sau khi xem dev và trước khi có bất kỳ số held-out nào). Mỗi ngưỡng trả lời câu hỏi "thế nào thì đáng thay base", không căn theo con số dev:
+
+| Ngưỡng | Giá trị | Lý do |
+|---|---:|---|
+| `min_delta_pass_at_1` | 0,03 | Mức cải thiện tối thiểu có ý nghĩa thực tế là 3 điểm phần trăm. Thấp hơn thì không đáng thay model và gánh rủi ro vận hành. Không đặt gần mức +0,43 của dev, vì held-out là 2 họ chưa từng thấy (two_channels, two_sites) và mức chuyển giao có thể nhỏ hơn nhiều. |
+| `min_ci_lower_pass_at_1` | 0,0 | Cận dưới CI 95% (bootstrap ghép cặp, phân tầng theo họ) phải lớn hơn 0, tức phần cải thiện không giải thích được bằng nhiễu lấy mẫu. |
+| `min_delta_pass_at_4` | −0,02 | RL có thể mài nhọn phân phối và làm giảm độ phủ (pass@4). Cho phép giảm tối đa 2 điểm phần trăm vì nhiễu: với 200 bài, mỗi bài đổi từ đúng sang sai làm pass@4 giảm 0,005. Giảm nhiều hơn thì coi là mất độ phủ thật. |
+| `min_format_rate` | 0,95 | Ít nhất 95% completion phải đạt hợp đồng C1 (`Đáp số: <int>` ở dòng cuối), để hệ thống phía sau đọc được. Base đạt 0,994 trên dev, nên 0,95 vẫn chừa chỗ cho sai lệch khi gặp họ bài mới nhưng bắt được trường hợp format bị phá. |
+| `max_family_drop_pass_at_1` | 0,05 | Không họ nào trên held-out được giảm pass@1 quá 5 điểm phần trăm so với base. Lý do: không đánh đổi một nhóm người dùng lấy mức trung bình. |
+
+Áp các ngưỡng này lên dev thì cả hai checkpoint đều đạt, và quy tắc chọn Δ pass@1 lớn nhất sẽ cho DAPO. Đây chỉ là kiểm tra tính nhất quán; quyết định chính thức lấy từ held-out ở dưới.
+
+Đã khóa protocol bằng `python run.py lock-protocol --source own`. `results/protocol.json` ghi SHA-256 của `ACCEPTANCE.yaml`, `rlvr/verifiers.py`, `rlvr/prompting.py` và `results/dev.json`; commit `CP4: lock protocol` có trước commit tạo `results/metrics.json`.
+
+**Held-out và quyết định:** CHƯA ĐO (đang chờ completion held-out từ GPU).
 
 ## 5 · Reward hacking: FPR, score inflation, exploit mới và cách vá
 
