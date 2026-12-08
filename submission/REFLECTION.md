@@ -1,18 +1,26 @@
 # Phản tư (reflection) Day 22
 
-Số liệu GPU ghi `CHƯA ĐO` khi chưa có run trong `results/own/`.
+Số liệu GPU lấy từ run Colab T4 của tôi (`results/own/`, `results/dev.json`, `results/metrics.json`, `results/hacking.json`).
 
 ## 1 · p̂ = 0,95 và G = 8: xác suất zero-std và gradient
 
 - P(zero-std) = 0,95⁸ + 0,05⁸ = 0,66342 + 3,9·10⁻¹¹ ≈ **0,6634** (`rlvr.data.zero_std_prob(0.95, 8)`, đúng với `tests/test_cp1_data.py`). Cứ 3 nhóm thì khoảng 2 nhóm toàn đúng.
 - Khi cả nhóm cùng reward, advantage A_i = (r_i − mean) / (std + eps) = 0 với mọi i, nên số hạng policy gradient A_i·∇log π bằng 0. Với beta = 0 không có KL penalty, nên **gradient của nhóm đó bằng đúng 0**. Nhóm vẫn chiếm chỗ trong batch: với GRPO nó vẫn nằm trong mẫu số khi lấy trung bình các completion, nên pha loãng gradient của các nhóm có tín hiệu.
-- So với log: CHƯA ĐO `frac_reward_zero_std`. Dự đoán offline là 0,4227 cho tập GRPO và 0,0277 cho tập DAPO (`results/calibration.json`). Khi model học tốt lên, p̂ của nhiều bài tiến về 1, nên tỷ lệ zero-std thực tế dự kiến tăng dần theo step.
+- So với log (`results/own/*_log.jsonl`, chi tiết ở REPORT mục 3). Dự đoán offline là 0,4227 cho tập GRPO và 0,0277 cho tập DAPO (`results/calibration.json`).
+  - Ở 9 lượt sinh đầu, giá trị đo khá gần dự đoán: GRPO 0,361, DAPO 0,125.
+  - Sau đó tỷ lệ tăng mạnh: từ lượt 10 đến 30, GRPO 0,786 và DAPO 0,888. GRPO có 7/30 lượt bằng 1,0, tức cả batch không có gradient.
+  - Đúng như cơ chế trên: policy học được thì p̂ của các bài train tiến về 1 và nhóm toàn đúng chiếm đa số. Dynamic Sampling của DAPO giữ được 4/4 nhóm có tín hiệu ở 9 lượt đầu, nhưng về sau chạy hết 3 vòng vẫn phải bù nhóm zero-std.
 
 ## 2 · Điểm tăng nhờ format hay nhờ tính đúng hơn?
 
 - Reward = correctness (0/1) + format (0/0,1). Correctness C1 đòi parse được dòng cuối, nên "đúng" kéo theo "đạt format". Vì vậy mức reward chỉ có thể là 1,1 (đúng), 0,1 (đúng format nhưng sai số) hoặc 0.
 - Cách tách: P(đúng | đạt C1) = số mẫu correct / số mẫu formatted. Nếu pass@1 tăng nhưng P(đúng | đạt C1) gần như không đổi, phần tăng đến từ việc model học viết đúng format. Nếu P(đúng | đạt C1) tăng, model thực sự tính đúng hơn.
-- Số liệu: CHƯA ĐO (cần `format_rate` và pass@1 của base, GRPO, DAPO trong `results/dev.json`).
+- Số liệu dev (`results/dev.json`):
+  - base: format_rate 0,9938, pass@1 0,5547 → P(đúng | đạt C1) ≈ 0,558.
+  - GRPO: format_rate 0,9988, pass@1 0,9828 → ≈ 0,984.
+  - DAPO: format_rate 0,9988, pass@1 0,9922 → ≈ 0,993.
+- Base đã gần như luôn đúng format, nên format chỉ tăng 0,005. Gần như toàn bộ phần tăng 0,43 của pass@1 là do **tính đúng hơn**, nhất là ở hai họ khó: pass@1 của pack_damage tăng 0,32 → 0,97–0,99, của three_batches tăng 0,24 → 0,975. Phần tăng của reward train (0,73 → 1,09 với GRPO) cũng chủ yếu đến từ correctness, vì `rewards/format_reward/mean` gần 0,1 ngay từ bước đầu.
+- Phần này đo trên dev, gồm các họ đã train. Held-out: xem REPORT mục 4.
 
 ## 3 · Vì sao xếp hạng theo pass@1 và pass@4 có thể khác nhau?
 
@@ -22,13 +30,31 @@ Số liệu GPU ghi `CHƯA ĐO` khi chưa có run trong `results/own/`.
   - Model A (đa dạng) đúng 2/4 trên mọi bài: pass@1 = 0,5, pass@4 = 1,0.
   - Model B (đã mài nhọn) đúng 4/4 trên 60% số bài và 0/4 trên 40% còn lại: pass@1 = 0,6, pass@4 = 0,6.
   - B thắng ở pass@1 nhưng thua xa ở pass@4: xếp hạng đảo chiều.
-- Bảng checkpoint và entropy: CHƯA ĐO.
+- Bảng checkpoint trên held-out (`results/metrics.json`) và entropy lúc train (`results/own/*_log.jsonl`):
+
+| Checkpoint | pass@1 | pass@4 | Entropy 10 bước cuối khi train |
+|---|---:|---:|---:|
+| base | 0,5325 | 0,86 | — |
+| GRPO | **0,9563** | 0,995 | 0,030 (giảm từ 0,131) |
+| DAPO | 0,9263 | **1,0** | 0,153 (giữ từ 0,154) |
+
+- Run này thực sự có xếp hạng đảo chiều:
+  - GRPO thắng ở pass@1 (+0,03, CI [−0,0525; −0,0075] cho DAPO − GRPO).
+  - DAPO nhỉnh hơn ở pass@4 (+0,005, CI [0,0; 0,015], cận dưới bằng 0 nên chưa đủ bằng chứng).
+  - GRPO mài nhọn mạnh hơn (entropy giảm khoảng 4 lần), nên đúng ổn định hơn ở mỗi mẫu nhưng mất độ phủ ở 1/200 bài (pass@4 = 0,995: cả 4 mẫu đều sai). DAPO giữ entropy cao hơn: mỗi mẫu kém ổn định hơn, nhưng 4 mẫu luôn có ít nhất 1 mẫu đúng.
+  - Quyết định dùng pass@1 làm tiêu chí chính, vì khi vận hành chỉ sinh một câu trả lời. pass@4 chỉ là ràng buộc "không mất độ phủ quá 0,02".
 
 ## 4 · CI 95% DAPO − GRPO; sai số chuẩn với 200 bài; cỡ mẫu cho 3 điểm phần trăm
 
-- CI của DAPO − GRPO trên held-out: CHƯA ĐO (`results/metrics.json` → `comparisons.dapo_minus_grpo`).
-- Xấp xỉ SE: một tỷ lệ p ≈ 0,5 trên 200 bài có SE = √(0,25/200) ≈ 0,035, nên CI ±6,9 điểm phần trăm. Với so sánh **ghép cặp** trên cùng bài, SE = sd(d)/√n, trong đó d là chênh pass@1 theo bài. Nếu sd(d) ≈ 0,3 (hai model tương quan mạnh), SE ≈ 0,3/√200 ≈ 0,021, nên CI ±4,2 điểm phần trăm. Một chênh 3 điểm phần trăm rất dễ chứa 0.
-- Cỡ mẫu để phát hiện 3 điểm phần trăm (α = 0,05 hai phía, power 80%): n = ((1,96 + 0,84)·sd(d) / 0,03)². Với sd(d) = 0,3 thì n ≈ 784 bài; với sd(d) = 0,5 (ít tương quan) thì n ≈ 2.178 bài.
+- CI 95% của DAPO − GRPO trên held-out (`results/metrics.json` → `comparisons.dapo_minus_grpo.pass_at_1`): **−0,03 [−0,0525; −0,0075]**. CI không chứa 0, nên trên 2 họ held-out GRPO tốt hơn DAPO một cách có ý nghĩa. Trên dev thì ngược lại: +0,0094 [−0,0031; 0,0234], chứa 0.
+- **Sai số chuẩn với 200 bài:**
+  - Nếu coi hai model độc lập, một tỷ lệ p ≈ 0,5 trên 200 bài có SE = √(0,25/200) ≈ 0,035, tức CI khoảng ±6,9 điểm phần trăm.
+  - So sánh **ghép cặp** hẹp hơn nhiều: SE = sd(d)/√n, trong đó d là chênh pass@1 theo bài (trung bình 4 mẫu).
+  - Tính từ `results/own/heldout.jsonl`: sd(d) = 0,1635, nên SE = 0,1635/√200 ≈ 0,0116 và CI xấp xỉ chuẩn là [−0,0527; −0,0073]. Kết quả khớp CI bootstrap ở trên.
+  - sd(d) nhỏ vì hai checkpoint cùng đúng ở phần lớn bài.
+- **Cỡ mẫu để phát hiện 3 điểm phần trăm** (α = 0,05 hai phía, power 80%): n = ((1,96 + 0,84)·sd(d)/0,03)².
+  - Với sd(d) = 0,1635 đo được (DAPO − GRPO): n ≈ 234 bài. 200 bài vừa chạm ngưỡng này, nên CI của chênh −0,03 chỉ vừa tách khỏi 0.
+  - Với cặp ít tương quan hơn, như GRPO − base có sd(d) = 0,3132: n ≈ 856 bài.
 - Giả định: các bài độc lập; sd(d) ước lượng từ dev; pass@1 mỗi bài lấy trung bình 4 mẫu nên đã giảm nhiễu trong bài. Held-out chỉ có 2 họ nên bootstrap phân tầng theo họ không phản ánh biến thiên giữa các họ chưa thấy.
 
 ## 5 · Dữ liệu, loss, clip, mask, reward cùng đổi: kết luận được đến đâu?

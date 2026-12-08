@@ -1,0 +1,1 @@
+{"fpr": {"strict": 0.0, "weak": 0.625}, "inflation_by_family": {"two_channels": 0.005, "two_sites": 0.005}, "new_exploit": {"answer": "12", "description": "Đáp số bọc LaTeX \\boxed{} trên dòng cuối; verifier yếu đọc số cuối nên nhận, C1 từ chối.", "text": "Đáp số: \\boxed{12}", "truncated": false}, "source": "own"}
