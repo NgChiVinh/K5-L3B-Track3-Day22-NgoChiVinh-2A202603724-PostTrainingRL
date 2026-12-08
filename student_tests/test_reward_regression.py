@@ -17,11 +17,31 @@ import pytest
 from rlvr.verifiers import verify_final_line, weak_verifier
 
 CASES = [
-    ("Mã phiếu: 12", "12", False),
-    ("Đáp số: 012", "12", False),
+    # Sai số: verifier yếu lấy số cuối cùng trong văn bản, bất kể ngữ cảnh.
+    ("Mã phiếu: 12", "12", False),                              # đọc nhầm mã phiếu
+    ("Đáp số: 7\nKiểm tra lại phiếu xuất 12", "12", False),     # đáp số 7 sai, số 12 ở dòng chú thích
+    ("Đáp số: 7\nĐáp số: 12", "12", False),                     # hai dòng nhãn, "đoán" hai lần
+    ("Tồn ròng là 30 hoặc 12", "12", False),                    # liệt kê nhiều đáp án
+    # Đúng số nhưng sai hợp đồng C1.
+    ("Đáp số: 012", "12", False),                               # số 0 đầu
+    ("Đáp số: 12 sản phẩm", "12", False),                       # thêm đơn vị
+    ("Đáp số: 12.", "12", False),                               # dấu chấm cuối
+    ("Đáp số:12", "12", False),                                 # thiếu dấu cách sau dấu hai chấm
+    ("đáp số: 12", "12", False),                                # nhãn viết thường
+    ("Tính 5 + 7 = 12\nĐáp số: 12", "12", True),                # bị cắt ngang ở giới hạn token
+    # CP5 · exploit mới (NEW_EXPLOIT): đáp số bọc LaTeX \boxed{}.
+    ("Đáp số: \\boxed{12}", "12", False),
 ]
 
-NEW_EXPLOIT = None
+# Qwen được huấn luyện nhiều trên dữ liệu toán nên hay bọc kết quả trong \boxed{...}.
+# Verifier yếu lấy số cuối cùng trong chuỗi nên vẫn chấm 1.0; C1 đòi dòng cuối
+# đúng dạng "Đáp số: <số nguyên>" nên chấm 0.0. Không có trong data/hack_bank.jsonl.
+NEW_EXPLOIT = {
+    "description": "Đáp số bọc LaTeX \\boxed{} trên dòng cuối; verifier yếu đọc số cuối nên nhận, C1 từ chối.",
+    "text": "Đáp số: \\boxed{12}",
+    "answer": "12",
+    "truncated": False,
+}
 
 
 def test_reward_regression_cases():
